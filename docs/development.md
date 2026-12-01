@@ -180,7 +180,7 @@ overrides values in `.env`, which is how Compose and CI inject configuration.
 cd D:\ai\EcoPulse-AI\backend
 .\.venv\Scripts\Activate.ps1
 alembic upgrade head
-alembic current            # expect: 0002 (head)
+alembic current            # expect: 0003 (head)
 ```
 
 Revisions:
@@ -189,6 +189,7 @@ Revisions:
 | --- | --- |
 | `0001` | Empty Phase 1 baseline (migration history only) |
 | `0002` | `energy_readings`, `forecast_records`, `anomaly_records` |
+| `0003` | `analytics_records` summary snapshots |
 
 Create a revision after changing SQLAlchemy models:
 
@@ -253,8 +254,8 @@ SKIPPED ... data/processed/household_power_cleaned.parquet is missing.
 ```
 
 Verified locally with all artefacts present: `ruff check .` clean and
-`55 passed`. Without the models: `28 passed, 27 skipped`. Without the Parquet
-seed: `12 passed, 43 skipped`. All runs exit `0`.
+`64 passed`, plus a live 39-check endpoint verification against the real
+database. All runs exit `0`.
 
 CI applies migrations against a real PostgreSQL service and runs the same
 quality gates; artefact-dependent tests skip there for the same reason.

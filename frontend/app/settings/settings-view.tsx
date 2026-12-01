@@ -57,7 +57,7 @@ export function SettingsView() {
             <span className="font-mono">{apiBaseUrl}</span>
           </Row>
           <Row label="Health endpoint">
-            <span className="font-mono">{apiBaseUrl}/api/v1/health</span>
+            <span className="font-mono">{apiBaseUrl}/health</span>
           </Row>
           <Row label="API docs">
             <a

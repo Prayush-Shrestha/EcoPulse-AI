@@ -13,15 +13,22 @@ are measured, not estimated.
 
 | Group | Endpoints | Behaviour |
 | --- | --- | --- |
-| Health | `GET /api/v1/health`, `/health/live`, `/health/ready` | API, PostgreSQL and saved-model status |
-| Energy | `GET /api/v1/energy`, `/energy/summary`, `/energy/hourly`, `/energy/daily`, `/energy/monthly` | Stored minute readings and aggregates |
-| Forecasts | `POST /api/v1/forecasts/predict`, `GET /forecasts/history`, `GET /forecasts/latest` | Recursive hourly forecasts, persisted |
-| Anomalies | `POST /api/v1/anomalies/detect`, `GET /anomalies`, `GET /anomalies/summary` | Isolation Forest scoring, persisted |
-| Analytics | `GET /api/v1/analytics/overview`, `/analytics/consumption-patterns` | Aggregates over stored data only |
+| Health | `GET /health`, `GET /api/v1/health`, `/health/live`, `/health/ready` | API, PostgreSQL and saved-model status |
+| Energy | `GET /api/consumption/history`, `GET /api/v1/energy`, `/energy/summary`, `/energy/hourly`, `/energy/daily`, `/energy/monthly` | Stored minute readings and aggregates |
+| Forecasts | `POST /api/forecast`, `GET /api/forecast/history`, `POST /api/v1/forecasts/predict`, `GET /forecasts/history`, `GET /forecasts/latest` | Recursive hourly forecasts, persisted |
+| Anomalies | `POST /api/anomaly/detect`, `GET /api/anomaly/history`, `POST /api/v1/anomalies/detect`, `GET /anomalies`, `GET /anomalies/summary` | Isolation Forest scoring, persisted |
+| Analytics | `GET /api/analytics`, `GET/POST /api/analytics/history`, `GET/PATCH/DELETE /api/analytics/history/{id}`, `GET /api/v1/analytics/overview`, `/analytics/consumption-patterns` | Live aggregates plus persisted snapshots |
 | Models | `GET /api/v1/models`, `/models/{model_key}` | Loaded artefact metadata and thresholds |
 
+The unversioned paths are the exact Phase 5 contract from the project brief and
+are thin aliases over the same services as `/api/v1`. The versioned API remains
+canonical and unchanged. `GET /api/analytics` computes live analytics and, by
+default, saves a summary snapshot to `analytics_records`; use `?save=false` for
+a read-only request.
+
 Interactive documentation: `/docs` (Swagger UI), `/redoc` (ReDoc),
-`/openapi.json` (machine-readable spec).
+`/openapi.json` (machine-readable spec). Every route has a summary, description,
+example request where applicable, and a typed response model.
 
 The full endpoint reference, request parameters and response fields are in the
 generated docs; this file documents setup, guarantees and verification.
@@ -87,11 +94,12 @@ Relative paths resolve from `backend/`.
 | --- | --- |
 | `0001` | Empty Phase 1 baseline (migration history only) |
 | `0002` | `energy_readings`, `forecast_records`, `anomaly_records` |
+| `0003` | `analytics_records` snapshots with labels and check constraints |
 
 ```powershell
 alembic upgrade head       # apply
-alembic current            # expect: 0002 (head)
-alembic downgrade 0001     # reversible
+alembic current            # expect: 0003 (head)
+alembic downgrade 0002     # removes only analytics_records
 ```
 
 Schema decisions:
@@ -103,6 +111,10 @@ Schema decisions:
   the immutable Phase 3 dataset. Timezone-aware values are rejected at the API
   boundary.
 - Audit columns (`created_at`, `detected_at`) are timezone-aware server times.
+- `analytics_records` stores a summary at snapshot time (coverage, totals,
+  forecast/anomaly counts and anomaly percentage). It intentionally does not
+  duplicate the source readings or the 78 trend points; those remain available
+  from the live analytics response.
 
 ---
 
@@ -151,8 +163,8 @@ uvicorn app.main:app --reload --port 8000
 
 Startup order: configure logging → database `SELECT 1` health check → load both
 model artefacts once (thread-safe, process-wide registry) → serve. Missing model
-files never crash startup; they are reported as `degraded` by `/api/v1/health`
-and as `503 model_unavailable` on inference routes.
+files never crash startup; they are reported as `degraded` by `/health` and
+`/api/v1/health`, and as `503 model_unavailable` on inference routes.
 
 ---
 
@@ -227,35 +239,39 @@ SKIPPED ... The Phase 4 Joblib artefacts are missing under machine-learning/mode
 SKIPPED ... data/processed/household_power_cleaned.parquet is missing.
 ```
 
-Verified locally with all artefacts present: **55 passed**. Simulated fresh
-clone without models: **28 passed, 27 skipped**. Without the Parquet seed:
-**12 passed, 43 skipped**. All runs exit `0`; `ruff check .` is clean.
+Verified locally with all artefacts present: **64 passed**. The suite includes
+the seven exact Phase 5 paths, analytics snapshot CRUD, invalid-input handling,
+database failure handling and OpenAPI coverage. Simulated fresh clone without
+models still skips only model-dependent tests with an explicit reason. All runs
+exit `0`; `ruff check .` is clean.
 
 ---
 
 ## 10. Live endpoint verification
 
 A real Uvicorn process was started against the fully imported development
-database and exercised end to end (34 checks, 0 failures), including:
+database and exercised end to end (39 checks, 0 failures), including:
 
 | Check | Result |
 | --- | --- |
-| `/`, `/docs`, `/redoc`, `/openapi.json` | `200`, all 16 documented paths present |
-| `/api/v1/health` (+ `/live`, `/ready`) | `ok`, database and both models loaded |
-| `/api/v1/energy` | `total = 2,049,356`, first row `2006-12-16T17:24:00` |
+| `/health`, `/api/v1/health` (+ `/live`, `/ready`) | `ok`, database and both models loaded |
+| `/api/consumption/history` | `total = 2,049,356`, newest row `2010-11-26T21:02:00` |
 | `/api/v1/energy/summary` | `2,049,356` observations, `37,286.170549375` kWh |
-| `POST /forecasts/predict` base `2010-11-26T19:00:00` | `1.897491782047391` kWh for target `20:00` (Phase 4 stored `1.897491782047`) |
-| `POST /forecasts/predict` 6 h / 48 h | 6 and 48 ordered recursive points |
-| `GET /forecasts/history?forecast_horizon=1&model_name=Random Forest` | `200` with filtered totals |
-| `POST /anomalies/detect` `2010-11-26T21:01:00` | score `0.222983398`, not anomalous (Phase 4 `0.222983405`) |
-| `POST /anomalies/detect` `2010-11-20T19:05:00` | score `-0.018904201`, flagged (Phase 4 `-0.018904202`) |
-| `GET /analytics/overview` | energy `2,049,356`, 55 forecast points, 6 detections |
-| `GET /models/anomaly_detection` | `threshold 0.0`, `raw_offset -0.6677766878861168` |
-| 404 / 422 / 404-observation cases | correct error envelopes, no stack traces |
+| `POST /api/forecast` base `2010-11-26T19:00:00` | `1.897491782047` kWh for target `20:00` (Phase 4 stored `1.897491782047`) |
+| `GET /api/forecast/history` | `200`, newest persisted point `2010-11-26T20:00:00` |
+| `POST /api/anomaly/detect` `2010-11-26T21:01:00` | score `0.222983398`, not anomalous (Phase 4 `0.222983405`) |
+| `GET /api/anomaly/history` | `200`, newest detection at the scored minute |
+| `GET /api/analytics` | `2,049,356` observations, `37,286.170549375` kWh, snapshot ID header |
+| `POST/GET/PATCH/DELETE /api/analytics/history` | full snapshot CRUD; delete returns `204`, then `404` |
+| `POST /api/forecast` with horizon `3` | `422 validation_error` envelope |
+| Unknown route | `404 not_found` envelope, no stack trace |
+| `/docs`, `/openapi.json` | `200`, 27 paths, all seven required Phase 5 paths present |
+| CORS preflight from `http://localhost:3000` | `200` with the allowed origin |
 
 Also verified: DB-derived hourly history matches the Parquet-derived series
 used by Phase 4 to within `6.4e-9` per hour over a 200-hour window (the residual
-is `Numeric(18, 9)` storage rounding).
+is `Numeric(18, 9)` storage rounding). Live checks persist real records, so
+`forecast_records` and `anomaly_records` totals increase after inference calls.
 
 ---
 
@@ -264,7 +280,7 @@ is `Numeric(18, 9)` storage rounding).
 ```text
 backend/
 ├── alembic/                  Migration environment
-│   └── versions/             0001 baseline, 0002 domain tables
+│   └── versions/             0001 baseline, 0002 domain tables, 0003 analytics
 ├── app/
 │   ├── api/v1/endpoints/     health, energy, forecasts, anomalies, analytics, models
 │   ├── api/v1/router.py      Versioned router mounted at /api/v1
@@ -272,13 +288,14 @@ backend/
 │   ├── db/                   Engine, session, declarative base
 │   ├── ml/                   Model registry and causal inference features
 │   ├── models/               SQLAlchemy ORM models
-│   ├── repositories/         Query layer
+│   ├── repositories/         Query and CRUD layer
+│   ├── routers/              Exact Phase 5 paths (/health, /api/*)
 │   ├── schemas/              Pydantic request/response contracts
 │   ├── services/             Business logic
 │   └── main.py               Lifespan, middleware, error handlers, docs
 ├── scripts/
 │   └── import_processed_data.py   Batched idempotent Parquet importer
-├── tests/                    55 tests against ecopulse_test
+├── tests/                    64 tests against ecopulse_test
 ├── requirements.txt          Runtime, pinned to Phase 4 versions
 └── requirements-dev.txt      Test and lint tooling
 ```
@@ -294,5 +311,5 @@ backend/
 | `model_unavailable` on predict | Run the Phase 4 pipeline, or point `ML_MODELS_DIR` at `machine-learning/models`. |
 | `insufficient_history` on detect | Score a timestamp with at least 24 prior observed hours; interpolated minutes are excluded from history. |
 | Tests skip with a reason | Run Phase 3 / Phase 4 to regenerate the Git-ignored artefacts. |
-| `alembic` says `0001 (head)` | Run `alembic upgrade head` to apply revision `0002`. |
+| `alembic` says an older revision | Run `alembic upgrade head`; the current head is `0003`. |
 | PowerShell blocks venv activation | `Set-ExecutionPolicy -Scope Process Bypass` then activate, or call `.venv\Scripts\python.exe` directly. |

@@ -35,16 +35,18 @@ Review every generated migration before applying it.
 | --- | --- |
 | `0001` | Empty Phase 1 baseline; establishes the migration history |
 | `0002` | Phase 5 domain tables: `energy_readings`, `forecast_records`, `anomaly_records` |
+| `0003` | `analytics_records` summary snapshots with labels and check constraints |
 
-`alembic current` should report `0002 (head)`.
+`alembic current` should report `0003 (head)`.
 
-### Tables (revision `0002`)
+### Tables (revision `0003`)
 
 | Table | Contents | Key constraints |
 | --- | --- | --- |
 | `energy_readings` | Imported Phase 3 minute observations | Unique naive `timestamp`, non-negative checks |
 | `forecast_records` | One row per generated forecast point | `forecast_horizon` between 1 and 48 |
 | `anomaly_records` | One row per scoring decision | `detection_method`, `severity`, `is_anomaly` |
+| `analytics_records` | Saved summary of the live analytics view | Non-negative totals, anomaly percentage 0–100 |
 
 Energy, prediction and score columns use `Numeric(18, 9)` because minute energy
 values are recurring decimals and coarser storage drifted hourly sums. Load the

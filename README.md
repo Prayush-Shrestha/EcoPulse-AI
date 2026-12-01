@@ -128,18 +128,22 @@ Phase 5 adds:
 
 - Batched, idempotent import of all 2,049,356 cleaned minute rows into
   PostgreSQL, with progress reporting and duplicate-safe inserts
-- Alembic revision `0002`: `energy_readings`, `forecast_records`,
-  `anomaly_records`, with `Numeric(18, 9)` precision for energy, predictions and
-  scores
+- Alembic revisions `0002` and `0003`: `energy_readings`, `forecast_records`,
+  `anomaly_records` and `analytics_records`, with `Numeric(18, 9)` precision for
+  energy, predictions and scores
 - A modular API (`endpoints → services → repositories → models`) serving health,
-  energy, forecast, anomaly, analytics and model routes under `/api/v1`
+  energy, forecast, anomaly, analytics and model routes under `/api/v1`, plus the
+  exact Phase 5 paths (`/health`, `/api/forecast`, `/api/anomaly/*`,
+  `/api/analytics`, `/api/consumption/history`) in `app/routers`
 - Real inference: the saved Phase 4 models are loaded once at startup and served
   with feature parity verified against the Phase 4 datasets
+- Persisted forecast, anomaly and analytics-snapshot history, with analytics
+  snapshot create/read/update/delete operations
 - Structured JSON logging with request IDs, a single JSON error envelope, and
   restricted CORS
 - Swagger UI at `/docs`, ReDoc at `/redoc` and `/openapi.json`
-- 55 Pytest tests against a dedicated `ecopulse_test` database, plus a live
-  34-check endpoint verification against a running server
+- 64 Pytest tests against a dedicated `ecopulse_test` database, plus a live
+  39-check endpoint verification against a running server
 
 Phase 6 adds:
 
@@ -384,8 +388,8 @@ machine-learning\.venv\Scripts\python.exe machine-learning\src\06_run_ml_pipelin
 The backend suite runs against `ecopulse_test`, never the development database.
 Because `data/processed/` and the Joblib binaries are Git-ignored, a fresh clone
 skips the tests that need them with an explicit reason instead of failing;
-generate them with the Phase 3 and Phase 4 pipelines to run all 55 tests.
-Verified locally: `ruff check .` clean, `55 passed`, and a live 34-check
+generate them with the Phase 3 and Phase 4 pipelines to run all 64 tests.
+Verified locally: `ruff check .` clean, `64 passed`, and a live 39-check
 endpoint verification against a running server.
 
 For the frontend, `npm run lint`, `npm run typecheck` and `npm run build` all

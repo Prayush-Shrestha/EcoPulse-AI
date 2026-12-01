@@ -12,10 +12,10 @@ import { Card } from "@/components/ui/Card";
 import { SegmentedControl } from "@/components/ui/SegmentedControl";
 import { ChartSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/States";
-import { useAnalyticsOverview } from "@/hooks/useAnalytics";
-import { useAnomalyHistory, useAnomalySummary } from "@/hooks/useAnomalies";
+import { useAnomalyHistory } from "@/hooks/useAnomalies";
 import { useEnergyActuals } from "@/hooks/useEnergyData";
 import { useModels } from "@/hooks/useModels";
+import { summariseAnomalyObservations } from "@/lib/anomaly-records";
 import {
   formatCount,
   formatDateTime,
@@ -51,14 +51,20 @@ export function AnomaliesWorkspace() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const history = useAnomalyHistory({ limit: 1000 });
-  const summary = useAnomalySummary();
-  const overview = useAnalyticsOverview();
   const models = useModels();
 
   const threshold =
     models.data?.models.find((m) => m.key === "anomaly_detection")?.threshold ?? null;
 
-  const rows = useMemo(() => history.data?.items ?? [], [history.data]);
+  const records = useMemo(() => history.data?.items ?? [], [history.data]);
+  // Detection is often re-run on the same minute; count unique observations,
+  // keeping the newest stored score for each one.
+  const stats = useMemo(() => summariseAnomalyObservations(records), [records]);
+  const rows = stats.observations;
+  const methods = useMemo(
+    () => [...new Set(rows.map((row) => row.detection_method))].sort(),
+    [rows],
+  );
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -101,21 +107,6 @@ export function AnomaliesWorkspace() {
 
   const selected = rows.find((row) => row.id === selectedId) ?? null;
 
-  // Summary totals across detection methods (real counts from the API).
-  const totals = useMemo(() => {
-    const methods = summary.data?.methods ?? [];
-    const observations = methods.reduce((sum, method) => sum + method.total_observations, 0);
-    const anomalies = methods.reduce((sum, method) => sum + method.total_anomalies, 0);
-    return {
-      observations,
-      anomalies,
-      percentage: observations > 0 ? (anomalies / observations) * 100 : 0,
-      names: methods.map((method) => method.detection_method),
-    };
-  }, [summary.data]);
-
-  const anomalyOverview = overview.data?.anomaly;
-
   const toggleSort = (key: SortKey) => {
     if (key === sortKey) {
       setSortDir((value) => (value === "asc" ? "desc" : "asc"));
@@ -131,55 +122,65 @@ export function AnomaliesWorkspace() {
       {/* Stats */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <MetricCard
-          label="Observations analysed"
-          value={totals.observations > 0 ? formatCount(totals.observations) : "—"}
-          unit="rows"
+          label="Unique observations"
+          value={history.data ? formatCount(rows.length) : "—"}
+          unit={rows.length === 1 ? "observation" : "observations"}
           icon={Radar}
-          loading={summary.loading}
-          context="Counted across stored detection runs"
-        />
-        <MetricCard
-          label="Anomalies detected"
-          value={summary.data ? formatCount(totals.anomalies) : "—"}
-          unit="records"
-          icon={ShieldAlert}
-          tone={totals.anomalies > 0 ? "warning" : "default"}
-          loading={summary.loading}
-          context="Detected deviations, not confirmed faults"
-        />
-        <MetricCard
-          label="Anomaly rate"
-          value={summary.data ? formatPercent(totals.percentage, 2) : "—"}
-          unit="of analysed"
-          icon={Radar}
-          loading={summary.loading}
-          context={`${formatCount(totals.anomalies)} of ${formatCount(totals.observations)} scored observations`}
-        />
-        <MetricCard
-          label="Latest anomaly"
-          value={
-            anomalyOverview?.latest_detected_at
-              ? formatDateTime(anomalyOverview.latest_detected_at).split(" · ")[0]
-              : totals.anomalies > 0
-                ? "—"
-                : "none"
-          }
-          unit={anomalyOverview?.latest_detected_at ? "date" : ""}
-          icon={ShieldAlert}
-          loading={overview.loading}
+          loading={history.loading}
           context={
-            anomalyOverview?.latest_detected_at
-              ? `Recorded ${formatDateTime(anomalyOverview.latest_detected_at)}`
+            history.data
+              ? `${formatCount(stats.recordCount)} detection records stored`
               : undefined
           }
         />
         <MetricCard
+          label="Anomalies detected"
+          value={history.data ? formatCount(stats.flagged.length) : "—"}
+          unit={stats.flagged.length === 1 ? "observation" : "observations"}
+          icon={ShieldAlert}
+          tone={stats.flagged.length > 0 ? "warning" : "default"}
+          loading={history.loading}
+          context={
+            history.data
+              ? `${formatCount(stats.flaggedRecordCount)} flagged detection records`
+              : undefined
+          }
+        />
+        <MetricCard
+          label="Anomaly rate"
+          value={history.data ? formatPercent(stats.flaggedPercentage, 2) : "—"}
+          unit="of unique"
+          icon={Radar}
+          loading={history.loading}
+          context={`${formatCount(stats.flagged.length)} of ${formatCount(rows.length)} unique observations`}
+        />
+        <MetricCard
+          label="Latest anomaly"
+          value={
+            stats.latestFlagged
+              ? formatDateTime(stats.latestFlagged.observation_timestamp).split(" · ")[0]
+              : history.data
+                ? "none"
+                : "—"
+          }
+          unit={stats.latestFlagged ? "date" : ""}
+          icon={ShieldAlert}
+          loading={history.loading}
+          context={
+            stats.latestFlagged
+              ? `Detected ${formatDateTime(stats.latestFlagged.detected_at)} · ${formatKwh(stats.latestFlagged.energy_consumption_kwh, 4)} kWh/min`
+              : history.data
+                ? "No flagged observations in range"
+                : undefined
+          }
+        />
+        <MetricCard
           label="Detection method"
-          value={totals.names.length > 0 ? totals.names.join(", ") : "—"}
+          value={methods.length > 0 ? methods.join(", ") : "—"}
           unit=""
           icon={Radar}
-          loading={summary.loading}
-          context={summary.data?.label_status ? "Detections via API — not labelled accuracy" : undefined}
+          loading={history.loading}
+          context="Detections via API — not labelled accuracy"
         />
       </div>
 
@@ -204,8 +205,8 @@ export function AnomaliesWorkspace() {
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="min-w-0 xl:col-span-2">
           <Card
-            title="Anomaly records"
-            subtitle="Scored observations from the Isolation Forest — select a row for detail"
+            title="Scored observations"
+            subtitle="Latest stored result per unique observation — repeated detection runs are collapsed; select a row for detail"
             action={
               <label className="flex items-center gap-2 rounded-lg border border-line bg-canvas px-2.5 py-1.5">
                 <Search className="size-3.5 shrink-0 text-muted/70" aria-hidden />
@@ -216,8 +217,8 @@ export function AnomaliesWorkspace() {
                     setQuery(event.target.value);
                     setPage(0);
                   }}
-                  placeholder="Search records…"
-                  aria-label="Search anomaly records"
+                  placeholder="Search observations…"
+                  aria-label="Search scored observations"
                   className="w-36 bg-transparent text-xs text-ink outline-none placeholder:text-muted/60 sm:w-48"
                 />
               </label>
@@ -235,7 +236,7 @@ export function AnomaliesWorkspace() {
             ) : filtered.length === 0 ? (
               <div className="p-5">
                 <EmptyState
-                  title={rows.length === 0 ? "No anomaly records yet" : "No matching records"}
+                  title={rows.length === 0 ? "No scored observations yet" : "No matching observations"}
                   description={
                     rows.length === 0
                       ? "Run anomaly detection on the observations you care about; results are persisted and appear here."
@@ -297,10 +298,13 @@ export function AnomaliesWorkspace() {
             {filtered.length > 0 ? (
               <div className="flex items-center justify-between gap-3 border-t border-line/60 px-5 py-3">
                 <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted/70">
-                  {formatCount(filtered.length)} records
+                  {formatCount(filtered.length)} unique observation
+                  {filtered.length === 1 ? "" : "s"}
                   {query ? ` matching “${query}”` : ""}
-                  {history.data && history.data.total > rows.length
-                    ? ` · showing first ${formatCount(rows.length)} of ${formatCount(history.data.total)}`
+                  {" · "}
+                  {formatCount(stats.recordCount)} detection records
+                  {history.data && history.data.total > stats.recordCount
+                    ? ` · showing first ${formatCount(stats.recordCount)} of ${formatCount(history.data.total)}`
                     : ""}
                   {" · "}page {safePage + 1} of {pageCount}
                 </p>

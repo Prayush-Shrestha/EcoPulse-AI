@@ -8,6 +8,8 @@ import { Card } from "@/components/ui/Card";
 import { ErrorState } from "@/components/ui/States";
 import { useAnomalyHistory } from "@/hooks/useAnomalies";
 import { useEnergySeries } from "@/hooks/useEnergyData";
+import { useModels } from "@/hooks/useModels";
+import { latestDetectionPerObservation } from "@/lib/anomaly-records";
 import { chartColors } from "@/lib/chart-theme";
 import { formatKwh, formatScore, formatTick } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
@@ -17,6 +19,8 @@ import type { Granularity } from "@/types/common";
 type ChartRow = {
   ts: string;
   consumption: number | null;
+  /** Consumption value only on periods containing a flagged observation. */
+  flaggedConsumption: number | null;
   anomalyScore: number | null;
   isAnomaly: boolean;
 };
@@ -41,11 +45,16 @@ interface AnomalyChartProps {
  */
 export function AnomalyChart({ granularity = "hourly", mode = "consumption", height = 280, controls }: AnomalyChartProps) {
   const { series, loading: seriesLoading, error: seriesError, refresh: refreshSeries } = useEnergySeries(granularity);
-  const anomalies = useAnomalyHistory({ is_anomaly: true, limit: 500 });
+  const anomalies = useAnomalyHistory({ limit: 500 });
+  const models = useModels();
+
+  const threshold =
+    models.data?.models.find((model) => model.key === "anomaly_detection")?.threshold ?? null;
 
   const rows = useMemo<ChartRow[]>(() => {
-    const detected = anomalies.data?.items ?? [];
-    // Map hour bucket → anomalies falling inside it.
+    // Re-runs duplicate observations; keep the newest result per minute.
+    const detected = latestDetectionPerObservation(anomalies.data?.items ?? []);
+    // Map period bucket → scored observations falling inside it.
     const bucket = new Map<string, AnomalyRecord[]>();
     for (const record of detected) {
       const key = periodKey(record.observation_timestamp, granularity);
@@ -56,6 +65,7 @@ export function AnomalyChart({ granularity = "hourly", mode = "consumption", hei
 
     return series.items.map((point) => {
       const inBucket = bucket.get(point.period_start) ?? [];
+      const flagged = inBucket.filter((record) => record.is_anomaly);
       const worst = inBucket.reduce<AnomalyRecord | null>(
         (current, record) =>
           !current || record.anomaly_score < current.anomaly_score ? record : current,
@@ -64,15 +74,27 @@ export function AnomalyChart({ granularity = "hourly", mode = "consumption", hei
       return {
         ts: point.period_start,
         consumption: point.consumption_kwh,
+        flaggedConsumption: flagged.length > 0 ? point.consumption_kwh : null,
         anomalyScore: worst ? worst.anomaly_score : null,
-        isAnomaly: worst !== null,
+        isAnomaly: flagged.length > 0,
       };
     });
   }, [series.items, anomalies.data, granularity]);
 
-  const scores = rows.filter((row) => row.anomalyScore !== null).map((row) => row.anomalyScore as number);
-  const minScore = scores.length > 0 ? Math.min(...scores) : null;
+  const scores = rows
+    .filter((row) => row.anomalyScore !== null)
+    .map((row) => row.anomalyScore as number);
   const anomalyCount = rows.filter((row) => row.isAnomaly).length;
+
+  // Keep the model threshold (not the minimum observed score) in view.
+  const scoreDomain = useMemo<[number, number] | undefined>(() => {
+    if (scores.length === 0) return undefined;
+    const bounds = threshold !== null ? [...scores, threshold] : scores;
+    const min = Math.min(...bounds);
+    const max = Math.max(...bounds);
+    const padding = Math.max((max - min) * 0.08, 0.005);
+    return [min - padding, max + padding];
+  }, [scores, threshold]);
 
   const loading = seriesLoading || (anomalies.loading && !anomalies.data);
   const error = seriesError ?? anomalies.error;
@@ -84,8 +106,10 @@ export function AnomalyChart({ granularity = "hourly", mode = "consumption", hei
       title={mode === "score" ? "Anomaly scores" : "Consumption with detected anomalies"}
       subtitle={
         mode === "score"
-          ? "Anomaly score per period — lower scores indicate stronger deviations"
-          : "Red markers highlight periods containing at least one detected anomaly"
+          ? threshold !== null
+            ? `Anomaly score per period — lower scores indicate stronger deviations; dashed line is the model threshold (${formatScore(threshold)})`
+            : "Anomaly score per period — lower scores indicate stronger deviations"
+          : "Red dots mark periods containing at least one flagged observation"
       }
       action={
         <div className="flex flex-wrap items-center gap-2">
@@ -116,19 +140,19 @@ export function AnomalyChart({ granularity = "hourly", mode = "consumption", hei
               strokeWidth: 1.4,
             },
           ]}
-          yDomain={minScore !== null ? [minScore * 1.1, 0] : undefined}
+          yDomain={scoreDomain}
           xTickFormatter={(value) => formatTick(String(value), tick)}
           yTickFormatter={(value) => formatScore(value)}
           tooltipLabelFormatter={(label) => formatTick(String(label), tick)}
           tooltipValueFormatter={(value) => formatScore(value)}
         >
-          {minScore !== null && (
+          {threshold !== null && (
             <ReferenceLine
-              y={minScore}
+              y={threshold}
               stroke={chartColors.warning}
               strokeDasharray="4 4"
               label={{
-                value: `threshold ${formatScore(minScore)}`,
+                value: `threshold ${formatScore(threshold)}`,
                 position: "insideTopRight",
                 fill: chartColors.warning,
                 fontSize: 10,
@@ -151,6 +175,13 @@ export function AnomalyChart({ granularity = "hourly", mode = "consumption", hei
               color: chartColors.actual,
               strokeWidth: 1.5,
             },
+            {
+              dataKey: "flaggedConsumption",
+              name: "Flagged period",
+              color: chartColors.danger,
+              showDot: true,
+              strokeWidth: 0,
+            },
           ]}
           xTickFormatter={(value) => formatTick(String(value), tick)}
           yTickFormatter={(value) => formatKwh(value, value < 1 ? 2 : 1)}
@@ -164,7 +195,9 @@ export function AnomalyChart({ granularity = "hourly", mode = "consumption", hei
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[9px] uppercase tracking-[0.1em] text-muted/70">
         <span className={cn("flex items-center gap-1.5", !loading && anomalyCount === 0 && "opacity-60")}>
           <span className={cn("size-1.5 rounded-full", anomalyCount > 0 ? "bg-danger" : "bg-line")} aria-hidden />
-          {anomalyCount > 0 ? `${anomalyCount} periods flagged` : "No anomalies in view"}
+          {anomalyCount > 0
+            ? `${anomalyCount} ${anomalyCount === 1 ? "period" : "periods"} flagged`
+            : "No anomalies in view"}
         </span>
         <span>Results are detected anomalies, not confirmed faults</span>
       </div>

@@ -29,6 +29,7 @@ from app.core.errors import ApiError, DatabaseUnavailableError
 from app.core.logging import configure_logging, request_id_var
 from app.db.session import engine
 from app.ml.model_loader import get_model_registry
+from app.routers.compatibility import router as phase5_router
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -119,9 +120,9 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "X-Analytics-Record-ID"],
     )
 
     @application.middleware("http")
@@ -260,6 +261,7 @@ def create_app() -> FastAPI:
         )
 
     application.include_router(api_router, prefix=settings.api_v1_prefix)
+    application.include_router(phase5_router)
 
     @application.get("/", include_in_schema=False)
     def api_root() -> dict[str, str]:
@@ -271,6 +273,7 @@ def create_app() -> FastAPI:
             "redoc": "/redoc",
             "openapi": "/openapi.json",
             "health": f"{settings.api_v1_prefix}/health",
+            "health_exact": "/health",
             "timestamp": datetime.now(UTC).isoformat(),
         }
 

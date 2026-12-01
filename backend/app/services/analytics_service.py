@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
+from app.core.errors import NotFoundError
+from app.models.analytics import AnalyticsRecord
+from app.repositories.analytics_repository import AnalyticsRepository
 from app.repositories.anomaly_repository import AnomalyRepository
 from app.repositories.energy_repository import EnergyRepository
 from app.repositories.forecast_repository import ForecastRepository
 from app.schemas.analytics import (
+    AnalyticsHistoryResponse,
     AnalyticsOverviewResponse,
+    AnalyticsRecordResponse,
     AnomalyOverview,
     ConsumptionPatternsResponse,
     EnergyOverview,
@@ -47,9 +52,11 @@ MONTH_NAMES = [
 
 class AnalyticsService:
     def __init__(self, db: Session) -> None:
+        self.db = db
         self.energy_repository = EnergyRepository(db)
         self.forecast_repository = ForecastRepository(db)
         self.anomaly_repository = AnomalyRepository(db)
+        self.analytics_repository = AnalyticsRepository(db)
 
     def overview(self) -> AnalyticsOverviewResponse:
         summary = self.energy_repository.summary(start=None, end=None)
@@ -102,6 +109,69 @@ class AnalyticsService:
             hourly_trend=build_points(hourly_rows, "hour"),
             daily_trend=build_points(daily_rows, "day"),
         )
+
+    def persist_snapshot(
+        self,
+        *,
+        label: str | None = None,
+    ) -> tuple[AnalyticsOverviewResponse, AnalyticsRecord]:
+        """Compute the live overview and save a summary record."""
+
+        overview = self.overview()
+        record = self.analytics_repository.create(
+            start_timestamp=overview.energy.start_timestamp,
+            end_timestamp=overview.energy.end_timestamp,
+            total_observations=overview.energy.total_observations,
+            total_consumption_kwh=overview.energy.total_consumption_kwh,
+            average_consumption_kwh=overview.energy.average_consumption_kwh,
+            peak_consumption_kwh=overview.energy.peak_consumption_kwh,
+            forecast_count=overview.forecast.total_predictions,
+            anomaly_count=overview.anomaly.total_anomalies,
+            anomaly_percentage=overview.anomaly.anomaly_percentage,
+            label=label,
+        )
+        self.db.commit()
+        self.db.refresh(record)
+        return overview, record
+
+    def history(self, *, limit: int, offset: int) -> AnalyticsHistoryResponse:
+        rows, total = self.analytics_repository.list_history(
+            limit=limit,
+            offset=offset,
+        )
+        return AnalyticsHistoryResponse(
+            items=[AnalyticsRecordResponse.model_validate(row) for row in rows],
+            total=total,
+            limit=limit,
+            offset=offset,
+        )
+
+    def get_record(self, record_id: int) -> AnalyticsRecordResponse:
+        record = self.analytics_repository.get(record_id)
+        if record is None:
+            raise NotFoundError("Analytics record not found.")
+        return AnalyticsRecordResponse.model_validate(record)
+
+    def update_record(
+        self,
+        record_id: int,
+        *,
+        label: str | None,
+    ) -> AnalyticsRecordResponse:
+        record = self.analytics_repository.get(record_id)
+        if record is None:
+            raise NotFoundError("Analytics record not found.")
+        self.analytics_repository.update(record, {"label": label})
+        self.db.commit()
+        self.db.refresh(record)
+        return AnalyticsRecordResponse.model_validate(record)
+
+    def delete_record(self, record_id: int) -> None:
+        record = self.analytics_repository.get(record_id)
+        if record is None:
+            raise NotFoundError("Analytics record not found.")
+        self.analytics_repository.delete(record)
+        self.db.commit()
 
     def consumption_patterns(self) -> ConsumptionPatternsResponse:
         return ConsumptionPatternsResponse(

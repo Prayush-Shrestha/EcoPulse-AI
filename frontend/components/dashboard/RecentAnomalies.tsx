@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ShieldAlert } from "lucide-react";
 
@@ -8,6 +9,7 @@ import { Card } from "@/components/ui/Card";
 import { ChartSkeleton } from "@/components/ui/Skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/States";
 import { useAnomalyHistory } from "@/hooks/useAnomalies";
+import { latestDetectionPerObservation } from "@/lib/anomaly-records";
 import { formatDateTime, formatKwh, formatScore } from "@/lib/formatters";
 import type { Severity } from "@/types/anomaly";
 
@@ -24,17 +26,22 @@ interface RecentAnomaliesProps {
 
 /** Compact list of the most recent detected anomalies. */
 export function RecentAnomalies({ limit = 6 }: RecentAnomaliesProps) {
+  // Fetch extra rows because one observation may have been re-detected many
+  // times; collapse to the newest result before showing `limit` entries.
   const { data, loading, error, refresh } = useAnomalyHistory({
     is_anomaly: true,
-    limit,
+    limit: Math.max(limit * 10, 100),
   });
 
-  const items = data?.items ?? [];
+  const items = useMemo(
+    () => latestDetectionPerObservation(data?.items ?? []).slice(0, limit),
+    [data, limit],
+  );
 
   return (
     <Card
       title="Recent anomalies"
-      subtitle="Latest detected deviations · not confirmed faults"
+      subtitle="Latest flagged observations · not confirmed faults"
       action={
         <Link
           href="/anomalies"

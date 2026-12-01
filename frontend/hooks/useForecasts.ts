@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 
 import { ApiError, api, type ForecastHistoryParams } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
+import { latestForecastRun } from "@/lib/forecast-runs";
 import { toApiRange } from "@/lib/utils";
 import type {
   ForecastHistoryResponse,
@@ -100,20 +101,20 @@ export function usePredictForecast() {
 }
 
 /**
- * Stored forecast points joined with actual hourly consumption for the same
- * window. Actuals stay `null` beyond the dataset end, where no measurement
- * exists to compare against.
+ * The latest stored forecast run joined with actual hourly consumption for
+ * the same window. Overlapping older runs are excluded so totals describe one
+ * coherent prediction. Actuals stay `null` beyond the dataset end, where no
+ * measurement exists to compare against.
  */
 export function useForecastVsActual(
   params: Omit<ForecastHistoryParams, "start" | "end"> = {},
 ) {
   const history = useForecastHistory(params);
 
-  const predicted = useMemo(() => {
-    const items = [...(history.data?.items ?? [])];
-    items.sort((a, b) => a.forecast_timestamp.localeCompare(b.forecast_timestamp));
-    return items;
-  }, [history.data]);
+  const predicted = useMemo(
+    () => latestForecastRun(history.data?.items ?? []),
+    [history.data],
+  );
 
   const start = predicted[0]?.forecast_timestamp;
   const end = predicted[predicted.length - 1]?.forecast_timestamp;
@@ -127,6 +128,9 @@ export function useForecastVsActual(
     error: history.error,
     refresh: history.refresh,
     refreshing: history.refreshing,
+    /** All stored points, across every run (for provenance labels). */
     total: history.data?.total ?? 0,
+    /** Generation timestamp shared by the displayed run. */
+    runGeneratedAt: predicted[0]?.created_at ?? null,
   };
 }

@@ -17,16 +17,32 @@ const checkTone: Record<CheckStatus, BadgeTone> = {
 
 const checkIcons: Record<string, typeof Database> = {
   database: Database,
+  forecast_model: Cpu,
+  anomaly_model: Cpu,
   models: Cpu,
   model: Cpu,
   storage: HardDrive,
 };
 
+/** Friendly names; automatic title-casing would render "API" as "Api". */
+const checkLabels: Record<string, string> = {
+  api: "API",
+  database: "PostgreSQL",
+  forecast_model: "Forecast model",
+  anomaly_model: "Anomaly model",
+  models: "Models",
+  model: "Model",
+  storage: "Storage",
+};
+
 function labelFor(key: string): string {
-  return key
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
+  return (
+    checkLabels[key] ??
+    key
+      .split("_")
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ")
+  );
 }
 
 /** Backend health: overall status plus per-dependency checks. */

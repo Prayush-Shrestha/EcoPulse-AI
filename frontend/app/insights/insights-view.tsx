@@ -68,10 +68,10 @@ export function InsightsView() {
           <Info className="mt-0.5 size-4 shrink-0 text-muted/70" aria-hidden />
           <p>
             Each insight states the rule it applied and the exact numbers it used. Inputs come
-            from <span className="text-ink">GET /analytics/consumption-patterns</span>,{" "}
-            <span className="text-ink">GET /analytics/overview</span> and{" "}
-            <span className="text-ink">GET /anomalies/summary</span>. Percentages are computed
-            from those responses — nothing is estimated or invented.
+            from <span className="text-ink">GET /api/analytics?save=false</span>,{" "}
+            <span className="text-ink">GET /api/v1/analytics/consumption-patterns</span> and{" "}
+            <span className="text-ink">GET /api/v1/anomalies/summary</span>. Percentages are
+            computed from those responses — nothing is estimated or invented.
           </p>
         </div>
       </Card>

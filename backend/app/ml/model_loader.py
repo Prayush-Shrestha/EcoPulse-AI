@@ -79,7 +79,12 @@ class ForecastArtifact:
             )
         preprocessor = self.bundle.get("preprocessor")
         transformed = preprocessor.transform(features) if preprocessor is not None else features
-        values = np.asarray(self.model.predict(transformed), dtype=np.float64)
+        # The saved forest uses n_jobs=-1. Parallel tree summation can change
+        # the last floating-point bits between identical calls, which would
+        # make analytics and insights non-reproducible. A sequential backend
+        # keeps predictions bit-for-bit stable without altering the model.
+        with joblib.parallel_backend("sequential"):
+            values = np.asarray(self.model.predict(transformed), dtype=np.float64)
         if values.shape != (len(features),):
             raise ModelArtifactError("Forecast model returned an unexpected shape.")
         return values

@@ -7,8 +7,14 @@
  */
 
 import type {
+  AdvancedPatternsResponse,
   AnalyticsOverviewResponse,
+  AnomalyInsightsResponse,
+  ComparisonResponse,
   ConsumptionPatternsResponse,
+  ForecastPerformanceResponse,
+  InsightsResponse,
+  RecommendationsResponse,
 } from "@/types/analytics";
 import type {
   AnomalyDetectionResponse,
@@ -413,6 +419,46 @@ export const api = {
 
     patterns: (signal?: AbortSignal, bypassCache?: boolean) =>
       request<ConsumptionPatternsResponse>("/api/v1/analytics/consumption-patterns", {
+        signal,
+        bypassCache,
+      }),
+
+    advancedPatterns: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<AdvancedPatternsResponse>("/api/v1/analytics/patterns", {
+        signal,
+        bypassCache,
+      }),
+
+    comparison: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<ComparisonResponse>("/api/v1/analytics/comparison", {
+        signal,
+        bypassCache,
+      }),
+
+    insights: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<InsightsResponse>("/api/v1/analytics/insights", {
+        signal,
+        bypassCache,
+      }),
+
+    recommendations: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<RecommendationsResponse>("/api/v1/analytics/recommendations", {
+        signal,
+        bypassCache,
+      }),
+
+    forecastPerformance: (
+      hours = 168,
+      signal?: AbortSignal,
+      bypassCache?: boolean,
+    ) =>
+      request<ForecastPerformanceResponse>(
+        `/api/v1/analytics/forecast-performance${buildQuery({ hours })}`,
+        { signal, bypassCache },
+      ),
+
+    anomalyInsights: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<AnomalyInsightsResponse>("/api/v1/analytics/anomaly-summary", {
         signal,
         bypassCache,
       }),

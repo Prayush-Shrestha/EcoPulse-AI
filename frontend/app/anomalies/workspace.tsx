@@ -28,6 +28,7 @@ import {
 } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 import type { AnomalyRecord, Severity } from "@/types/anomaly";
+import { AnomalyInsightsPanel } from "@/app/anomalies/insights-panel";
 
 const PAGE_SIZE = 15;
 
@@ -337,6 +338,8 @@ export function AnomaliesWorkspace() {
           <AnomalyDetail record={selected} threshold={threshold} onClose={() => setSelectedId(null)} />
         </div>
       </div>
+
+      <AnomalyInsightsPanel />
     </div>
   );
 }

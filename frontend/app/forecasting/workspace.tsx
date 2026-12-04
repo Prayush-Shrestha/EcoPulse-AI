@@ -18,6 +18,7 @@ import { useModels } from "@/hooks/useModels";
 import { formatDateTime, formatKwh, formatCount } from "@/lib/formatters";
 import { latestForecastRun } from "@/lib/forecast-runs";
 import { SUPPORTED_HORIZONS, type HorizonHours } from "@/types/forecast";
+import { ForecastPerformancePanel } from "@/app/forecasting/performance-panel";
 
 const HORIZON_LABELS: Record<HorizonHours, string> = {
   1: "1 hour",
@@ -286,6 +287,8 @@ export function ForecastWorkspace() {
           />
         )}
       </Card>
+
+      <ForecastPerformancePanel />
     </div>
   );
 }

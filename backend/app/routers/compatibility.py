@@ -17,11 +17,17 @@ from app.core.config import Settings, get_settings
 from app.db.session import get_db
 from app.ml.model_loader import ModelRegistry, get_model_registry
 from app.schemas.analytics import (
+    AdvancedPatternsResponse,
     AnalyticsHistoryResponse,
     AnalyticsOverviewResponse,
     AnalyticsRecordResponse,
     AnalyticsRecordUpdate,
     AnalyticsSnapshotRequest,
+    AnomalyInsightsResponse,
+    ComparisonResponse,
+    ForecastPerformanceResponse,
+    InsightsResponse,
+    RecommendationsResponse,
 )
 from app.schemas.anomaly import (
     AnomalyDetectionResponse,
@@ -282,6 +288,94 @@ def phase5_analytics_update(
 def phase5_analytics_delete(record_id: int, db: DbSession) -> Response:
     AnalyticsService(db).delete_record(record_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/api/analytics/patterns",
+    response_model=AdvancedPatternsResponse,
+    summary="Advanced consumption patterns and statistics",
+    description=(
+        "Complete-day statistics, weekly/monthly totals, peak and low periods, "
+        "weekday consistency, trends and unusual increases from PostgreSQL."
+    ),
+)
+def phase7_analytics_patterns(db: DbSession) -> AdvancedPatternsResponse:
+    return AnalyticsService(db).advanced_patterns()
+
+
+@router.get(
+    "/api/analytics/comparison",
+    response_model=ComparisonResponse,
+    summary="Day, week, month and historical comparisons",
+    description=(
+        "Compare complete periods, the latest day with its historical average, "
+        "and actual consumption with a live one-step-ahead model backtest."
+    ),
+)
+def phase7_analytics_comparison(db: DbSession) -> ComparisonResponse:
+    return AnalyticsService(db).comparison()
+
+
+@router.get(
+    "/api/analytics/insights",
+    response_model=InsightsResponse,
+    summary="Evidence-backed energy insights",
+    description=(
+        "Deterministic insight rules over advanced patterns, comparisons, "
+        "anomaly history and forecast performance."
+    ),
+)
+def phase7_analytics_insights(db: DbSession) -> InsightsResponse:
+    return AnalyticsService(db).insights()
+
+
+@router.get(
+    "/api/analytics/recommendations",
+    response_model=RecommendationsResponse,
+    summary="Energy-saving recommendations",
+    description=(
+        "Rule-based recommendations with reasons, supporting data and priority. "
+        "No monetary savings are estimated."
+    ),
+)
+def phase7_analytics_recommendations(db: DbSession) -> RecommendationsResponse:
+    return AnalyticsService(db).recommendations()
+
+
+@router.get(
+    "/api/analytics/forecast-performance",
+    response_model=ForecastPerformanceResponse,
+    summary="Forecast performance and prediction-error analysis",
+    description=(
+        "Live one-step-ahead backtest of the saved forecaster against complete "
+        "actual hours, plus persisted-forecast coverage."
+    ),
+)
+def phase7_analytics_forecast_performance(
+    db: DbSession,
+    hours: Annotated[
+        int,
+        Query(
+            ge=24,
+            le=336,
+            description="Number of most recent complete hours to evaluate.",
+        ),
+    ] = 168,
+) -> ForecastPerformanceResponse:
+    return AnalyticsService(db).forecast_performance(hours=hours)
+
+
+@router.get(
+    "/api/analytics/anomaly-summary",
+    response_model=AnomalyInsightsResponse,
+    summary="Advanced anomaly frequency and deviation insights",
+    description=(
+        "Frequency, date/hour distribution, consumption deviation and recent "
+        "historical comparison from the stored Isolation Forest history."
+    ),
+)
+def phase7_analytics_anomaly_summary(db: DbSession) -> AnomalyInsightsResponse:
+    return AnalyticsService(db).anomaly_insights()
 
 
 @router.get(

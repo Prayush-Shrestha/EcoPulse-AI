@@ -1,11 +1,54 @@
 # EcoPulse AI
 
+[![CI](https://github.com/Prayush-Shrestha/EcoPulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/Prayush-Shrestha/EcoPulse-AI/actions/workflows/ci.yml)
+
 **Intelligent energy consumption monitoring, forecasting and anomaly detection.**
 
 A local-first data and analytics platform built as a solo portfolio project. It
 combines data engineering, machine learning, and full-stack development on a
 fully inspectable local stack: no cloud hosting, no paid services, and no
 invented production data.
+
+## Dashboard preview
+
+![EcoPulse AI Forecasting dashboard showing live API status, loaded Random Forest model metadata with 0.3194 kWh test MAE, and a 48-hour actual-versus-predicted consumption backtest chart](docs/screenshots/phase7/forecasting.png)
+
+*Live capture of `/forecasting` backed by PostgreSQL and the saved Phase 4
+Random Forest model. Additional captures for `/analytics`, `/anomalies`, and
+`/insights` are in [docs/screenshots/phase7](docs/screenshots/phase7).*
+
+## Dataset
+
+- **Source:** [Individual Household Electric Power Consumption — UCI Machine Learning Repository (Dataset 235)](https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption)
+- **Measurements:** Whole-house active power (`Global_active_power`, converted to kWh via `Global_active_power / 60`), reactive power, voltage, current intensity, and three circuit sub-meterings (kitchen, laundry room, and electric water-heater/air-conditioner) from a single household in Sceaux, France.
+- **Frequency:** 1-minute intervals (`2,075,259` raw timestamps; `2,049,356` cleaned rows after interpolating 76 short-gap rows of at most 5 minutes and excluding 25,903 unresolved long-gap rows; aggregated to `34,589` hourly, `1,442` daily, and `48` monthly intervals).
+- **Date range:** `2006-12-16 17:24:00` to `2010-11-26 21:02:00` (1,441.15 days).
+- **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0).
+- **Data documentation:** [data/README.md](data/README.md), [dataset_inspection_report.txt](reports/eda/dataset_inspection_report.txt), and [cleaning_report.txt](reports/data-engineering/cleaning_report.txt).
+
+## Forecasting results vs. baselines
+
+One-hour-ahead complete-hour energy forecasting (`total_energy_consumption_kwh`,
+in **kWh**) over `31,451` supervised hourly rows using a chronological
+70 / 15 / 15 split and 24 strictly causal lag, rolling, and calendar features.
+Model selection used **validation RMSE** only (`4,717` hours,
+`2009-09-19 06:00` to `2010-04-21 11:00`); **test** metrics below are a one-time
+evaluation on the held-out test split (`4,719` hours, `2010-04-21 12:00` to
+`2010-11-26 20:00`).
+
+| Model | Test MAE (kWh) | Test RMSE (kWh) | Test R² | Val RMSE (kWh) |
+| --- | ---: | ---: | ---: | ---: |
+| **Random Forest** *(selected)* | **0.3194** | **0.4626** | **0.5726** | **0.5390** |
+| Naive (lag 1 — previous hour) | 0.3845 | 0.5828 | 0.3215 | 0.6927 |
+| Seasonal Naive (lag 24 — same hour, prior day) | 0.5112 | 0.7592 | -0.1512 | 0.9672 |
+
+On the held-out test split, Random Forest reduces MAE by **16.9%** and RMSE by
+**20.6%** versus the lag-1 naive baseline (and **37.5%** MAE / **39.1%** RMSE
+versus 24-hour seasonal naive). Full five-model results and verification logs:
+[model_evaluation_report.txt](reports/machine-learning/model_evaluation_report.txt),
+[forecasting_comparison.csv](reports/machine-learning/forecasting_comparison.csv),
+[forecasting_report.txt](reports/machine-learning/forecasting_report.txt), and
+[forecasting_metrics.csv](reports/machine-learning/forecasting_metrics.csv).
 
 > **Project status: Phase 7 - Advanced analytics, insights and recommendations.**
 > The monorepo, interface, API health contract, database wiring, containers, CI,

@@ -46,7 +46,7 @@ def _model_check(registry: ModelRegistry, key: str) -> HealthCheck:
     )
 
 
-def _collect_health(
+def collect_health(
     db: Session,
     settings: Settings,
     registry: ModelRegistry,
@@ -84,7 +84,7 @@ def health(
     settings: Annotated[Settings, Depends(get_settings)],
     registry: Annotated[ModelRegistry, Depends(get_model_registry)],
 ) -> HealthResponse:
-    return _collect_health(db, settings, registry)
+    return collect_health(db, settings, registry)
 
 
 @router.get(
@@ -112,7 +112,7 @@ def readiness(
     settings: Annotated[Settings, Depends(get_settings)],
     registry: Annotated[ModelRegistry, Depends(get_model_registry)],
 ) -> HealthResponse:
-    payload = _collect_health(db, settings, registry)
+    payload = collect_health(db, settings, registry)
     if payload.status != "ok":
         response.status_code = 503
     return payload

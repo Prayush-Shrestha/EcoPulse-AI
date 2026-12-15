@@ -1,5 +1,7 @@
 # EcoPulse AI
 
+[![CI](https://github.com/Prayush-Shrestha/EcoPulse-AI/actions/workflows/ci.yml/badge.svg)](https://github.com/Prayush-Shrestha/EcoPulse-AI/actions/workflows/ci.yml)
+
 **Intelligent energy consumption monitoring, forecasting and anomaly detection.**
 
 A local-first data and analytics platform built as a solo portfolio project. It
@@ -7,15 +9,55 @@ combines data engineering, machine learning, and full-stack development on a
 fully inspectable local stack: no cloud hosting, no paid services, and no
 invented production data.
 
-> **Project status: Phase 6 - Experience: real-data dashboards and end-to-end
-> interface verification.**
+## Dashboard preview
+
+![EcoPulse AI Forecasting dashboard showing live API status, loaded Random Forest model metadata with 0.3194 kWh test MAE, and a 48-hour actual-versus-predicted consumption backtest chart](docs/screenshots/phase7/forecasting.png)
+
+*Live capture of `/forecasting` backed by PostgreSQL and the saved Phase 4
+Random Forest model. Additional captures for `/analytics`, `/anomalies`, and
+`/insights` are in [docs/screenshots/phase7](docs/screenshots/phase7).*
+
+## Dataset
+
+- **Source:** [Individual Household Electric Power Consumption — UCI Machine Learning Repository (Dataset 235)](https://archive.ics.uci.edu/dataset/235/individual+household+electric+power+consumption)
+- **Measurements:** Whole-house active power (`Global_active_power`, converted to kWh via `Global_active_power / 60`), reactive power, voltage, current intensity, and three circuit sub-meterings (kitchen, laundry room, and electric water-heater/air-conditioner) from a single household in Sceaux, France.
+- **Frequency:** 1-minute intervals (`2,075,259` raw timestamps; `2,049,356` cleaned rows after interpolating 76 short-gap rows of at most 5 minutes and excluding 25,903 unresolved long-gap rows; aggregated to `34,589` hourly, `1,442` daily, and `48` monthly intervals).
+- **Date range:** `2006-12-16 17:24:00` to `2010-11-26 21:02:00` (1,441.15 days).
+- **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0).
+- **Data documentation:** [data/README.md](data/README.md), [dataset_inspection_report.txt](reports/eda/dataset_inspection_report.txt), and [cleaning_report.txt](reports/data-engineering/cleaning_report.txt).
+
+## Forecasting results vs. baselines
+
+One-hour-ahead complete-hour energy forecasting (`total_energy_consumption_kwh`,
+in **kWh**) over `31,451` supervised hourly rows using a chronological
+70 / 15 / 15 split and 24 strictly causal lag, rolling, and calendar features.
+Model selection used **validation RMSE** only (`4,717` hours,
+`2009-09-19 06:00` to `2010-04-21 11:00`); **test** metrics below are a one-time
+evaluation on the held-out test split (`4,719` hours, `2010-04-21 12:00` to
+`2010-11-26 20:00`).
+
+| Model | Test MAE (kWh) | Test RMSE (kWh) | Test R² | Val RMSE (kWh) |
+| --- | ---: | ---: | ---: | ---: |
+| **Random Forest** *(selected)* | **0.3194** | **0.4626** | **0.5726** | **0.5390** |
+| Naive (lag 1 — previous hour) | 0.3845 | 0.5828 | 0.3215 | 0.6927 |
+| Seasonal Naive (lag 24 — same hour, prior day) | 0.5112 | 0.7592 | -0.1512 | 0.9672 |
+
+On the held-out test split, Random Forest reduces MAE by **16.9%** and RMSE by
+**20.6%** versus the lag-1 naive baseline (and **37.5%** MAE / **39.1%** RMSE
+versus 24-hour seasonal naive). Full five-model results and verification logs:
+[model_evaluation_report.txt](reports/machine-learning/model_evaluation_report.txt),
+[forecasting_comparison.csv](reports/machine-learning/forecasting_comparison.csv),
+[forecasting_report.txt](reports/machine-learning/forecasting_report.txt), and
+[forecasting_metrics.csv](reports/machine-learning/forecasting_metrics.csv).
+
+> **Project status: Phase 7 - Advanced analytics, insights and recommendations.**
 > The monorepo, interface, API health contract, database wiring, containers, CI,
 > raw dataset, inspection reports, EDA, the Phase 3 cleaning and transformation
-> ETL, the Phase 4 forecasting and anomaly experiments, and the Phase 5
-> PostgreSQL serving layer are in place. Phase 6 adds a Next.js dashboard that
-> renders only live backend data across six routes, a typed API client with
-> caching, timeouts and request coalescing, and a 77-check browser verification
-> run against both the dev server and the production build.
+> ETL, the Phase 4 forecasting and anomaly experiments, the Phase 5 PostgreSQL
+> serving layer, and the Phase 6 Next.js dashboard are in place. Phase 7 adds
+> complete-period comparisons, advanced consumption patterns, deterministic
+> insights and recommendations, a live forecast backtest and anomaly insights,
+> all computed from stored PostgreSQL records with Pandas/NumPy.
 > Cloud deployment is deliberately not implemented yet.
 
 ---
@@ -128,18 +170,22 @@ Phase 5 adds:
 
 - Batched, idempotent import of all 2,049,356 cleaned minute rows into
   PostgreSQL, with progress reporting and duplicate-safe inserts
-- Alembic revision `0002`: `energy_readings`, `forecast_records`,
-  `anomaly_records`, with `Numeric(18, 9)` precision for energy, predictions and
-  scores
+- Alembic revisions `0002` and `0003`: `energy_readings`, `forecast_records`,
+  `anomaly_records` and `analytics_records`, with `Numeric(18, 9)` precision for
+  energy, predictions and scores
 - A modular API (`endpoints → services → repositories → models`) serving health,
-  energy, forecast, anomaly, analytics and model routes under `/api/v1`
+  energy, forecast, anomaly, analytics and model routes under `/api/v1`, plus the
+  exact Phase 5 paths (`/health`, `/api/forecast`, `/api/anomaly/*`,
+  `/api/analytics`, `/api/consumption/history`) in `app/routers`
 - Real inference: the saved Phase 4 models are loaded once at startup and served
   with feature parity verified against the Phase 4 datasets
+- Persisted forecast, anomaly and analytics-snapshot history, with analytics
+  snapshot create/read/update/delete operations
 - Structured JSON logging with request IDs, a single JSON error envelope, and
   restricted CORS
 - Swagger UI at `/docs`, ReDoc at `/redoc` and `/openapi.json`
-- 55 Pytest tests against a dedicated `ecopulse_test` database, plus a live
-  34-check endpoint verification against a running server
+- 64 Pytest tests against a dedicated `ecopulse_test` database, plus a live
+  39-check endpoint verification against a running server
 
 Phase 6 adds:
 
@@ -162,6 +208,28 @@ Phase 6 adds:
   production `npm run build` + `npm start` build, covering navigation, KPIs,
   charts, filters, sorting, pagination, the live predict call, responsive
   drawer behaviour and offline error states
+
+Phase 7 adds:
+
+- Six analytics endpoints: `GET /api/v1/analytics/patterns`, `/comparison`,
+  `/insights`, `/recommendations`, `/forecast-performance` and
+  `/anomaly-summary`, plus exact `/api/analytics/*` compatibility aliases
+- Complete-period comparisons (day, week, month and historical average) that
+  use only fully stored periods and return `null` instead of a percentage when
+  the denominator is zero or a period is incomplete
+- Advanced patterns over complete days: daily/weekly/monthly series, hour,
+  weekday and calendar-month profiles, peak and low periods, unusual daily
+  increases, weekday consistency, seasonal spread and least-squares trends
+- Deterministic insights and recommendations generated from the same
+  PostgreSQL-derived analytics, each with its rule, evidence, period and
+  supporting data — no language model and no invented monetary savings
+- A live one-step-ahead backtest of the saved Random Forest over complete
+  actual hours (MAE, RMSE, MAPE, R², bias, tolerance share), plus an honest
+  evaluation of persisted forecast records and anomaly insights that collapse
+  repeated detections per observation
+- New dashboard panels on the existing `/analytics`, `/insights`,
+  `/forecasting` and `/anomalies` routes, preserving the dark-green design
+  system and responsive layout
 
 Still not implemented: automated dataset download, Airflow DAGs, Spark jobs,
 authentication, and cloud deployment.
@@ -384,20 +452,16 @@ machine-learning\.venv\Scripts\python.exe machine-learning\src\06_run_ml_pipelin
 The backend suite runs against `ecopulse_test`, never the development database.
 Because `data/processed/` and the Joblib binaries are Git-ignored, a fresh clone
 skips the tests that need them with an explicit reason instead of failing;
-generate them with the Phase 3 and Phase 4 pipelines to run all 55 tests.
-Verified locally: `ruff check .` clean, `55 passed`, and a live 34-check
-endpoint verification against a running server.
+generate them with the Phase 3 and Phase 4 pipelines to run all 97 tests.
+Verified locally: `ruff check app tests` clean, `97 passed`, and the Phase 7
+endpoints verified live against the development database.
 
-For the frontend, `npm run lint`, `npm run typecheck` and `npm run build` all
-exit 0 (six routes prerendered). Beyond the static gates, a live 77-check
-browser verification drives the real UI against the running backend with no
-mocked responses — navigation and header controls, KPI values, chart rendering,
-period presets, table sorting and pagination, a real
-`POST /api/v1/forecasts/predict` call, the insights disclaimer, the responsive
-navigation drawer, and offline error states where KPIs must show `—` instead of
-invented numbers. The same 77 checks were run against both `npm run dev` and
-the production `npm run build` + `npm start` server: **77 passed, 0 failed** on
-each.
+For the frontend, `npm run lint`, `npx tsc --noEmit` and `npm run build` all
+exit 0 (six routes prerendered). Phase 7 pages were additionally driven in
+headless Chrome against the running backend: `/analytics`, `/insights`,
+`/forecasting` and `/anomalies` rendered their live panels with no JavaScript
+errors. Captures are in
+[docs/screenshots/phase7](docs/screenshots/phase7).
 
 GitHub Actions runs the same quality gates, including migrations against a real
 PostgreSQL service. Container images are not yet built in CI; Compose syntax is
@@ -427,10 +491,25 @@ in `/docs` and `/redoc`.
 | `GET` | `/api/v1/anomalies/summary` | Counts and percentages per method |
 | `GET` | `/api/v1/analytics/overview` | Energy, forecast and anomaly overview |
 | `GET` | `/api/v1/analytics/consumption-patterns` | Hour-of-day, weekday and monthly profiles |
+| `GET` | `/api/v1/analytics/patterns` | Complete-day patterns, trends, peaks and unusual increases |
+| `GET` | `/api/v1/analytics/comparison` | Day/week/month/historical and actual-vs-predicted comparisons |
+| `GET` | `/api/v1/analytics/insights` | Deterministic, evidence-backed insights |
+| `GET` | `/api/v1/analytics/recommendations` | Rule-based recommendations with reasons and supporting data |
+| `GET` | `/api/v1/analytics/forecast-performance?hours=168` | Live backtest of the saved forecaster (24–336 hours) |
+| `GET` | `/api/v1/analytics/anomaly-summary` | De-duplicated anomaly frequency, deviation and history |
 | `GET` | `/api/v1/models`, `/api/v1/models/{model_key}` | Loaded artefact metadata and thresholds |
 
-Verified locally: **34 live checks passed** against a running server, covering
-every route above plus the 404/422/503 error envelopes. Details are in
+The six Phase 7 analytics routes are also exposed at the exact `/api/analytics/*`
+aliases. Verified live against the development database: 1,410 complete days,
+1,410-day average 26.20 kWh/day, latest complete day 23.85 kWh (−20.32% versus
+the previous day), 72-hour backtest MAE 0.282 kWh with actual 81.40 kWh versus
+predicted 87.00 kWh, 10 insights and 6 recommendations, and 10 stored anomaly
+records collapsing to 3 unique observations with 1 flagged (33.33%). Week and
+month comparisons correctly report unavailable because the latest periods are
+incomplete.
+
+Previously verified: **34 live checks passed** against a running server, covering
+the Phase 1–5 routes plus the 404/422/503 error envelopes. Details are in
 [backend/README.md](backend/README.md#10-live-endpoint-verification).
 
 ---

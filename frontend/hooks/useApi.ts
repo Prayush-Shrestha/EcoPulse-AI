@@ -11,6 +11,7 @@
 
 import { useCallback, useEffect, useRef, useState, type DependencyList } from "react";
 
+import { clearApiCache } from "@/lib/api";
 import { useApp } from "@/lib/app-context";
 
 export interface UseApiResult<T> {
@@ -80,6 +81,9 @@ export function useApi<T>(fetcher: Fetcher<T>, deps: DependencyList): UseApiResu
   }, [...deps, refreshKey, localRefresh]);
 
   const refresh = useCallback(() => {
+    // Drop the short-lived GET cache so a page-level Retry/Refresh cannot
+    // resolve from a response that is still within its 20 s TTL.
+    clearApiCache();
     setLocalRefresh((value) => value + 1);
   }, []);
 

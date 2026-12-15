@@ -247,11 +247,11 @@ export function buildInsights({
     insights.push({
       id: "anomaly-activity",
       type: "anomaly",
-      title: `${anomaly.total_anomalies.toLocaleString("en-GB")} anomalies flagged`,
-      explanation: `The Isolation Forest flagged ${fmtNum(anomaly.anomaly_percentage, 2)}% of ${anomaly.total_observations.toLocaleString("en-GB")} scored observations as statistical deviations. These are detected anomalies, not confirmed faults.`,
+      title: `${anomaly.total_anomalies.toLocaleString("en-GB")} anomaly record${anomaly.total_anomalies === 1 ? "" : "s"} flagged`,
+      explanation: `The Isolation Forest flagged ${fmtNum(anomaly.anomaly_percentage, 2)}% of ${anomaly.total_observations.toLocaleString("en-GB")} stored detection records as statistical deviations. Repeated detection runs can cover the same observation, so this is a detection-record rate rather than a count of unique minutes.`,
       bullets: [
-        `Anomaly rate: ${fmtNum(anomaly.anomaly_percentage, 2)}%`,
-        `Latest detection: ${fmtDate(anomaly.latest_detected_at)}`,
+        `Detection-record rate: ${fmtNum(anomaly.anomaly_percentage, 2)}%`,
+        `Latest detection run: ${fmtDate(anomaly.latest_detected_at)}`,
         methods.length > 0
           ? `Method: ${methods.map((method) => method.detection_method).join(", ")}`
           : "Method: Isolation Forest",
@@ -266,8 +266,8 @@ export function buildInsights({
       explanation:
         "Anomaly detection has not flagged any observation in the stored history. Run detection to populate this insight.",
       bullets: [
-        `Scored observations: ${anomaly.total_observations.toLocaleString("en-GB")}`,
-        "Flagged observations: 0",
+        `Scored detection records: ${anomaly.total_observations.toLocaleString("en-GB")}`,
+        "Flagged detection records: 0",
       ],
       period: datasetPeriod,
     });

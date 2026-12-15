@@ -7,8 +7,14 @@
  */
 
 import type {
+  AdvancedPatternsResponse,
   AnalyticsOverviewResponse,
+  AnomalyInsightsResponse,
+  ComparisonResponse,
   ConsumptionPatternsResponse,
+  ForecastPerformanceResponse,
+  InsightsResponse,
+  RecommendationsResponse,
 } from "@/types/analytics";
 import type {
   AnomalyDetectionResponse,
@@ -311,14 +317,19 @@ export interface AnomalyHistoryParams extends TimeRange {
   offset?: number;
 }
 
+/**
+ * Exact Phase 5 routes are used where the backend exposes them (`/health`,
+ * `/api/forecast`, `/api/anomaly`, `/api/analytics`, `/api/consumption`).
+ * Endpoints without a Phase 5 alias keep their canonical `/api/v1` path.
+ */
 export const api = {
   health: (signal?: AbortSignal) =>
-    request<HealthResponse>("/api/v1/health", { signal, bypassCache: true }),
+    request<HealthResponse>("/health", { signal, bypassCache: true }),
 
   energy: {
     list: (params: EnergyListParams = {}, signal?: AbortSignal, bypassCache?: boolean) =>
       request<EnergyListResponse>(
-        `/api/v1/energy${buildQuery({ ...rangeParams(params), limit: params.limit, offset: params.offset, order: params.order })}`,
+        `/api/consumption/history${buildQuery({ ...rangeParams(params), limit: params.limit, offset: params.offset, order: params.order })}`,
         { signal, bypassCache },
       ),
 
@@ -350,7 +361,7 @@ export const api = {
       body: { horizon_hours: HorizonHours; base_timestamp?: string },
       signal?: AbortSignal,
     ) =>
-      request<ForecastResponse>("/api/v1/forecasts/predict", {
+      request<ForecastResponse>("/api/forecast", {
         method: "POST",
         body,
         signal,
@@ -359,7 +370,7 @@ export const api = {
 
     history: (params: ForecastHistoryParams = {}, signal?: AbortSignal, bypassCache?: boolean) =>
       request<ForecastHistoryResponse>(
-        `/api/v1/forecasts/history${buildQuery({
+        `/api/forecast/history${buildQuery({
           ...rangeParams(params),
           model_name: params.model_name,
           forecast_horizon: params.forecast_horizon,
@@ -375,7 +386,7 @@ export const api = {
 
   anomalies: {
     detect: (body: { observation_timestamp: string }, signal?: AbortSignal) =>
-      request<AnomalyDetectionResponse>("/api/v1/anomalies/detect", {
+      request<AnomalyDetectionResponse>("/api/anomaly/detect", {
         method: "POST",
         body,
         signal,
@@ -384,7 +395,7 @@ export const api = {
 
     history: (params: AnomalyHistoryParams = {}, signal?: AbortSignal, bypassCache?: boolean) =>
       request<AnomalyHistoryResponse>(
-        `/api/v1/anomalies${buildQuery({
+        `/api/anomaly/history${buildQuery({
           ...rangeParams(params),
           detection_method: params.detection_method,
           is_anomaly: params.is_anomaly,
@@ -399,14 +410,55 @@ export const api = {
   },
 
   analytics: {
+    /** Read-only: `save=false` avoids writing a snapshot on every page view. */
     overview: (signal?: AbortSignal, bypassCache?: boolean) =>
-      request<AnalyticsOverviewResponse>("/api/v1/analytics/overview", {
+      request<AnalyticsOverviewResponse>("/api/analytics?save=false", {
         signal,
         bypassCache,
       }),
 
     patterns: (signal?: AbortSignal, bypassCache?: boolean) =>
       request<ConsumptionPatternsResponse>("/api/v1/analytics/consumption-patterns", {
+        signal,
+        bypassCache,
+      }),
+
+    advancedPatterns: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<AdvancedPatternsResponse>("/api/v1/analytics/patterns", {
+        signal,
+        bypassCache,
+      }),
+
+    comparison: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<ComparisonResponse>("/api/v1/analytics/comparison", {
+        signal,
+        bypassCache,
+      }),
+
+    insights: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<InsightsResponse>("/api/v1/analytics/insights", {
+        signal,
+        bypassCache,
+      }),
+
+    recommendations: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<RecommendationsResponse>("/api/v1/analytics/recommendations", {
+        signal,
+        bypassCache,
+      }),
+
+    forecastPerformance: (
+      hours = 168,
+      signal?: AbortSignal,
+      bypassCache?: boolean,
+    ) =>
+      request<ForecastPerformanceResponse>(
+        `/api/v1/analytics/forecast-performance${buildQuery({ hours })}`,
+        { signal, bypassCache },
+      ),
+
+    anomalyInsights: (signal?: AbortSignal, bypassCache?: boolean) =>
+      request<AnomalyInsightsResponse>("/api/v1/analytics/anomaly-summary", {
         signal,
         bypassCache,
       }),

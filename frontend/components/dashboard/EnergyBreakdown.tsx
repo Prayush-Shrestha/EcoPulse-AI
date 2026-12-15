@@ -21,7 +21,7 @@ const COLORS = [chartColors.primary, chartColors.accent, chartColors.warning, ch
 
 /**
  * Sub-metering breakdown computed from real minute readings returned by
- * GET /api/v1/energy. Sub-meter values are Wh per minute; everything not
+ * GET /api/consumption/history. Sub-meter values are Wh per minute; everything not
  * covered by a sub-meter is reported as "other loads".
  */
 export function EnergyBreakdown() {

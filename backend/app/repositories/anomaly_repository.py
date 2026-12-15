@@ -55,6 +55,21 @@ class AnomalyRepository:
         ).all()
         return list(rows), total
 
+    def list_all(self, *, limit: int = 20_000) -> list[AnomalyRecord]:
+        """Return stored detections oldest-first for analytics de-duplication."""
+
+        return list(
+            self.db.scalars(
+                select(AnomalyRecord)
+                .order_by(
+                    AnomalyRecord.observation_timestamp.asc(),
+                    AnomalyRecord.detected_at.asc(),
+                    AnomalyRecord.id.asc(),
+                )
+                .limit(limit)
+            ).all()
+        )
+
     def summary(self) -> list[dict[str, Any]]:
         anomaly_count = func.sum(
             case((AnomalyRecord.is_anomaly.is_(True), 1), else_=0)

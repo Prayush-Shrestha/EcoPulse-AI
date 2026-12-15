@@ -1,4 +1,4 @@
-/** Health and readiness contract from GET /api/v1/health. */
+/** Health contract from GET /health (mirrored at GET /api/v1/health). */
 
 export type CheckStatus = "ok" | "unavailable";
 export type HealthStatus = "ok" | "degraded";

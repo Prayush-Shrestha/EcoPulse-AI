@@ -1,22 +1,28 @@
 "use client";
 
+import { useMemo } from "react";
 import { Activity, Gauge, TriangleAlert, Zap } from "lucide-react";
 
 import { MetricCard } from "@/components/dashboard/MetricCard";
-import { useAnalyticsOverview } from "@/hooks/useAnalytics";
+import { useAnomalyHistory } from "@/hooks/useAnomalies";
 import { useEnergySummary } from "@/hooks/useEnergyData";
+import { summariseAnomalyObservations } from "@/lib/anomaly-records";
 import { formatCount, formatDate, formatKw, formatPercent, perMinuteKwhToKw } from "@/lib/formatters";
 
 /**
- * Four overview KPIs. Consumption metrics follow the header date range;
- * anomaly counts come from the analytics overview (whole dataset).
+ * Four overview KPIs. Consumption metrics follow the header date range; the
+ * anomaly KPI counts unique observations, not repeated detection rows.
  */
 export function OverviewKpis() {
   const summary = useEnergySummary();
-  const overview = useAnalyticsOverview();
+  const anomalyHistory = useAnomalyHistory({ limit: 1000 });
 
   const s = summary.data;
-  const a = overview.data?.anomaly;
+  const anomalies = useMemo(
+    () => summariseAnomalyObservations(anomalyHistory.data?.items ?? []),
+    [anomalyHistory.data],
+  );
+  const latestFlagged = anomalies.latestFlagged;
 
   const windowLabel = s?.start_timestamp
     ? `${formatDate(s.start_timestamp)} – ${s.end_timestamp ? formatDate(s.end_timestamp) : "now"}`
@@ -61,17 +67,17 @@ export function OverviewKpis() {
         }
       />
       <MetricCard
-        label="Detected anomalies"
-        value={a ? formatCount(a.total_anomalies) : "—"}
-        unit="records"
+        label="Flagged anomalies"
+        value={anomalyHistory.data ? formatCount(anomalies.flagged.length) : "—"}
+        unit={anomalies.flagged.length === 1 ? "observation" : "observations"}
         icon={TriangleAlert}
-        tone={a && a.total_anomalies > 0 ? "warning" : "default"}
-        loading={overview.loading}
+        tone={anomalies.flagged.length > 0 ? "warning" : "default"}
+        loading={anomalyHistory.loading}
         context={
-          a
-            ? a.total_anomalies > 0
-              ? `${formatPercent(a.anomaly_percentage)} of ${formatCount(a.total_observations)} analysed observations · last ${a.latest_detected_at ? formatDate(a.latest_detected_at) : "—"}`
-              : `0 anomalies across ${formatCount(a.total_observations)} analysed observations`
+          anomalyHistory.data
+            ? anomalies.flagged.length > 0
+              ? `${formatPercent(anomalies.flaggedPercentage)} of ${formatCount(anomalies.observations.length)} unique observations · latest ${latestFlagged ? formatDate(latestFlagged.observation_timestamp) : "—"}`
+              : `0 of ${formatCount(anomalies.observations.length)} unique observations`
             : undefined
         }
       />

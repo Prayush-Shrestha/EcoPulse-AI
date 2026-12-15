@@ -109,6 +109,56 @@ class EnergyRepository:
         rows = self.db.execute(statement.offset(offset).limit(limit)).all()
         return [(row[0], float(row[1]), int(row[2])) for row in rows], total
 
+    def daily_totals(
+        self,
+        *,
+        start: datetime | None = None,
+        end: datetime | None = None,
+    ) -> list[tuple[datetime, float, int]]:
+        """Return every daily bucket with its total and observation count."""
+
+        bucket = func.date_trunc("day", EnergyReading.timestamp).label("period_start")
+        statement = (
+            select(
+                bucket,
+                func.coalesce(func.sum(EnergyReading.energy_consumption_kwh), 0),
+                func.count(EnergyReading.id),
+            )
+            .group_by(bucket)
+            .order_by(bucket.asc())
+        )
+        if start is not None:
+            statement = statement.where(EnergyReading.timestamp >= start)
+        if end is not None:
+            statement = statement.where(EnergyReading.timestamp <= end)
+        rows = self.db.execute(statement).all()
+        return [(row[0], float(row[1]), int(row[2])) for row in rows]
+
+    def hourly_totals(
+        self,
+        *,
+        start: datetime,
+        end: datetime,
+    ) -> list[tuple[datetime, float, int]]:
+        """Return hourly buckets between ``start`` and the end of ``end`` hour."""
+
+        bucket = func.date_trunc("hour", EnergyReading.timestamp).label("period_start")
+        statement = (
+            select(
+                bucket,
+                func.coalesce(func.sum(EnergyReading.energy_consumption_kwh), 0),
+                func.count(EnergyReading.id),
+            )
+            .where(
+                EnergyReading.timestamp >= start,
+                EnergyReading.timestamp < end + timedelta(hours=1),
+            )
+            .group_by(bucket)
+            .order_by(bucket.asc())
+        )
+        rows = self.db.execute(statement).all()
+        return [(row[0], float(row[1]), int(row[2])) for row in rows]
+
     def get_at(self, timestamp: datetime) -> EnergyReading | None:
         return self.db.scalar(
             select(EnergyReading).where(EnergyReading.timestamp == timestamp)

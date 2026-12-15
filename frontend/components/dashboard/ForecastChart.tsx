@@ -11,24 +11,45 @@ type ForecastRow = {
   ts: string;
   predicted: number | null;
   actual: number | null;
+  /** Generation time of the stored prediction, when available. */
+  predictedCreatedAt?: string;
+};
+
+type PredictedPoint = {
+  forecast_timestamp: string;
+  predicted_energy_kwh: number;
+  /** Present on stored records; absent on fresh prediction responses. */
+  created_at?: string;
 };
 
 /**
  * Join predicted points with actual hourly consumption on their shared
  * timestamp. Actuals are null wherever no measurement exists (future hours).
+ * If overlapping stored runs contain the same timestamp, the newest
+ * generation wins so an older run never overwrites a newer prediction.
  */
 function mergeForecastRows(
-  predicted: ReadonlyArray<{ forecast_timestamp: string; predicted_energy_kwh: number }>,
+  predicted: ReadonlyArray<PredictedPoint>,
   actual: EnergyAggregatePoint[],
 ): ForecastRow[] {
   const rows = new Map<string, ForecastRow>();
 
   for (const point of predicted) {
-    rows.set(point.forecast_timestamp, {
-      ts: point.forecast_timestamp,
-      predicted: point.predicted_energy_kwh,
-      actual: null,
-    });
+    const existing = rows.get(point.forecast_timestamp);
+    if (!existing) {
+      rows.set(point.forecast_timestamp, {
+        ts: point.forecast_timestamp,
+        predicted: point.predicted_energy_kwh,
+        actual: null,
+        predictedCreatedAt: point.created_at,
+      });
+    } else if (
+      point.created_at &&
+      (!existing.predictedCreatedAt || point.created_at > existing.predictedCreatedAt)
+    ) {
+      existing.predicted = point.predicted_energy_kwh;
+      existing.predictedCreatedAt = point.created_at;
+    }
   }
 
   for (const point of actual) {
@@ -73,7 +94,7 @@ function Legend({ showActual }: { showActual: boolean }) {
 
 interface ForecastChartProps {
   /** Stored records or fresh prediction points (timestamp + value). */
-  predicted: ReadonlyArray<{ forecast_timestamp: string; predicted_energy_kwh: number }>;
+  predicted: ReadonlyArray<PredictedPoint>;
   actual?: EnergyAggregatePoint[];
   loading?: boolean;
   height?: number;

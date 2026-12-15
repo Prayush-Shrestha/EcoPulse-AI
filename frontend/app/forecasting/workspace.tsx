@@ -16,7 +16,9 @@ import { useEnergyActuals } from "@/hooks/useEnergyData";
 import { useForecastHistory, usePredictForecast } from "@/hooks/useForecasts";
 import { useModels } from "@/hooks/useModels";
 import { formatDateTime, formatKwh, formatCount } from "@/lib/formatters";
+import { latestForecastRun } from "@/lib/forecast-runs";
 import { SUPPORTED_HORIZONS, type HorizonHours } from "@/types/forecast";
+import { ForecastPerformancePanel } from "@/app/forecasting/performance-panel";
 
 const HORIZON_LABELS: Record<HorizonHours, string> = {
   1: "1 hour",
@@ -37,15 +39,15 @@ export function ForecastWorkspace() {
   const models = useModels();
 
   const generated = predict.result;
+  // Only the newest stored run is coherent: older runs overlap in timestamps.
   const stored = useMemo(
-    () =>
-      [...(history.data?.items ?? [])].sort((a, b) =>
-        a.forecast_timestamp.localeCompare(b.forecast_timestamp),
-      ),
+    () => latestForecastRun(history.data?.items ?? []),
     [history.data],
   );
+  const storedTotal = history.data?.total ?? 0;
+  const storedGeneratedAt = stored[0]?.created_at ?? null;
 
-  // Plot the fresh prediction when present, otherwise the stored history.
+  // Plot the fresh prediction when present, otherwise the latest stored run.
   const active = generated ? generated.items : stored;
   const baseTimestamp = generated?.base_timestamp ?? stored[0]?.forecast_timestamp;
   const lastTimestamp = active.length > 0 ? active[active.length - 1].forecast_timestamp : undefined;
@@ -58,7 +60,7 @@ export function ForecastWorkspace() {
     if (active.length === 0) return [];
     const values = active.map((point) => point.predicted_energy_kwh);
     const total = values.reduce((sum, value) => sum + value, 0);
-    const horizonHours = generated?.horizon_hours ?? stored[stored.length - 1]?.forecast_horizon ?? null;
+    const horizonHours = generated?.horizon_hours ?? stored[0]?.forecast_horizon ?? null;
     return [
       { label: "Predicted total", value: `${formatKwh(total)} kWh` },
       { label: "Predicted average", value: `${formatKwh(total / values.length)} kWh` },
@@ -140,12 +142,24 @@ export function ForecastWorkspace() {
                 value={generated?.model_version ?? model?.version ?? "—"}
               />
               <Meta
-                label="Base hour"
-                value={generated ? formatDateTime(generated.base_timestamp) : "—"}
+                label={generated ? "Base hour" : "First forecast"}
+                value={
+                  generated
+                    ? formatDateTime(generated.base_timestamp)
+                    : stored[0]
+                      ? formatDateTime(stored[0].forecast_timestamp)
+                      : "—"
+                }
               />
               <Meta
                 label="Generated at"
-                value={generated ? formatDateTime(generated.generated_at) : "stored history"}
+                value={
+                  generated
+                    ? formatDateTime(generated.generated_at)
+                    : storedGeneratedAt
+                      ? formatDateTime(storedGeneratedAt)
+                      : "—"
+                }
               />
             </dl>
           </Card>
@@ -215,7 +229,9 @@ export function ForecastWorkspace() {
               context={
                 generated
                   ? `From the response generated ${formatDateTime(generated.generated_at)}`
-                  : `From ${formatCount(stored.length)} stored forecast points`
+                  : stored.length > 0
+                    ? `From the latest stored run (${formatCount(stored.length)} point${stored.length === 1 ? "" : "s"})`
+                    : undefined
               }
             />
           ))}
@@ -228,7 +244,9 @@ export function ForecastWorkspace() {
         subtitle={
           generated
             ? `Fresh prediction · ${generated.horizon_hours} h horizon from ${formatDateTime(generated.base_timestamp)}`
-            : "Most recent stored predictions vs actual consumption"
+            : stored.length > 0
+              ? `Latest stored run · ${formatCount(stored.length)} point${stored.length === 1 ? "" : "s"}${storedGeneratedAt ? ` · generated ${formatDateTime(storedGeneratedAt)}` : ""}`
+              : "Most recent stored predictions vs actual consumption"
         }
         action={
           <button
@@ -246,8 +264,10 @@ export function ForecastWorkspace() {
         }
         footer={
           <p className="font-mono text-[9px] uppercase tracking-[0.1em] text-muted/70">
-            {formatCount(history.data?.total ?? 0)} stored forecast points ·
-            predictions are model output, not measurements
+            {formatCount(stored.length)} point{stored.length === 1 ? "" : "s"} in latest
+            stored run · {formatCount(storedTotal)} stored point
+            {storedTotal === 1 ? "" : "s"} total · predictions are model output, not
+            measurements
           </p>
         }
       >
@@ -267,6 +287,8 @@ export function ForecastWorkspace() {
           />
         )}
       </Card>
+
+      <ForecastPerformancePanel />
     </div>
   );
 }

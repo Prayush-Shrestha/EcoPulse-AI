@@ -22,11 +22,13 @@ interface Stat {
  * metrics computed from the real prediction rows.
  */
 export function ForecastSummary() {
-  const { predicted, loading, error, refresh } = useForecastVsActual({ limit: 500 });
+  const { predicted, loading, error, refresh, total, runGeneratedAt } =
+    useForecastVsActual({ limit: 500 });
   const models = useModels();
 
+  // `predicted` is one coherent stored run, not the whole overlapping history.
   const latest = predicted.length > 0 ? predicted[predicted.length - 1] : null;
-  const horizon = latest?.forecast_horizon ?? null;
+  const horizon = predicted[0]?.forecast_horizon ?? null;
 
   const stats: Stat[] = latest
     ? [
@@ -60,8 +62,8 @@ export function ForecastSummary() {
       title="Forecast overview"
       subtitle={
         latest
-          ? `Latest stored prediction · generated from ${formatDateTime(latest.created_at)}`
-          : "Most recent persisted forecast"
+          ? `Latest stored forecast run · generated ${formatDateTime(runGeneratedAt)}`
+          : "Most recent persisted forecast run"
       }
       action={
         <Link
@@ -80,7 +82,8 @@ export function ForecastSummary() {
               {latest.model_name} · v{latest.model_version}
             </span>
             <span>
-              {predicted.length} point{predicted.length === 1 ? "" : "s"} in history
+              {predicted.length} point{predicted.length === 1 ? "" : "s"} in latest run ·{" "}
+              {total} stored point{total === 1 ? "" : "s"}
             </span>
           </div>
         ) : undefined

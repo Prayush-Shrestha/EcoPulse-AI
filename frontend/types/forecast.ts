@@ -2,7 +2,7 @@
 
 import type { Pagination } from "@/types/common";
 
-/** Horizons accepted by POST /api/v1/forecasts/predict. */
+/** Horizons accepted by POST /api/forecast (mirrored at /api/v1/forecasts/predict). */
 export const SUPPORTED_HORIZONS = [1, 6, 24, 48] as const;
 export type HorizonHours = (typeof SUPPORTED_HORIZONS)[number];
 
